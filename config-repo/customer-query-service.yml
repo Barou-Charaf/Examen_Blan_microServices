@@ -1,3 +1,25 @@
 platform:
   domain: customer
   responsibility: query
+axon:
+  axonserver:
+    servers: ${AXON_SERVER:localhost:8124}
+  serializer:
+    general: jackson
+    events: jackson
+    messages: jackson
+  eventhandling:
+    processors:
+      customer-projection:
+        mode: tracking
+        thread-count: 1
+        initial-segment-count: 1
+spring:
+  datasource:
+    url: ${CUSTOMER_DB_URL:jdbc:mysql://localhost:3306/customer_read}
+    username: customer_read
+    password: ${CUSTOMER_READ_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update

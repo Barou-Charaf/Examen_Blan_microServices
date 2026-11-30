@@ -97,15 +97,15 @@ def main():
 
     try:
         start('config-service', config_port)
-        status, body = request(config_url + '/customer-query-service/default')
+        status, body = request(config_url + '/inventory-command-service/default')
         assert status == 200 and 'local-config-repo' in body and 'platform.responsibility' in body
-        print('OK — configuration commune et configuration Query servies', flush=True)
+        print('OK — configuration commune et configuration du client servies', flush=True)
         start('discovery-service', discovery_port, '--eureka.server.use-read-only-response-cache=false')
-        start('customer-query-service', customer_port,
+        start('inventory-command-service', customer_port,
               '--eureka.client.initial-instance-info-replication-interval-seconds=1')
         wait_for('client Spring Boot enregistré dans Eureka',
-                 lambda: request(discovery_url + '/eureka/apps/CUSTOMER-QUERY-SERVICE')[0] == 200)
-        assert 'Located environment' in (logs / 'customer-query-service.log').read_text()
+                 lambda: request(discovery_url + '/eureka/apps/INVENTORY-COMMAND-SERVICE')[0] == 200)
+        assert 'Located environment' in (logs / 'inventory-command-service.log').read_text()
         print('OK — import de configuration distant effectué par le client', flush=True)
         probe_port = probe.server_address[1]
         instance = {'instanceId': 'step3-inventory-probe', 'hostName': '127.0.0.1',

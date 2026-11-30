@@ -28,8 +28,11 @@ services:
     image: docker.axoniq.io/axoniq/axonserver:2025.2.0
     hostname: axonserver
     environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m -XX:ActiveProcessorCount=2"
       AXONIQ_AXONSERVER_STANDALONE: "true"
-      AXONIQ_AXONSERVER_HOSTNAME: axonserver
+      AXONIQ_AXONSERVER_NAME: axonserver
+      AXONIQ_AXONSERVER_INTERNAL_HOSTNAME: axonserver
+      AXONIQ_AXONSERVER_HOSTNAME: ${AXON_PUBLIC_HOST:-localhost}
       AXONIQ_AXONSERVER_DEVMODE_ENABLED: "true"
     ports:
       - "127.0.0.1:8024:8024"

@@ -1,9 +1,10 @@
 # Gestion de commandes — examen systèmes distribués
 
 ## État
-Étapes 1 à 3 : conception, socle technique et services Spring Cloud. Dix applications Spring Boot autonomes
+Étapes 1 à 4 : conception, infrastructure Spring Cloud et gestion des clients. Dix applications Spring Boot autonomes
 et une bibliothèque de contrats forment le projet Maven multi-modules.
-Les fonctionnalités métier seront ajoutées progressivement.
+Customer-Service gère la création, la modification et la consultation des clients.
+Inventory et Order seront développés aux étapes suivantes.
 
 ## Périmètre retenu
 - Clients : création, modification, consultation et liste paginée.
@@ -139,7 +140,7 @@ le réseau local isolé n'est pas présenté comme une sécurité de production.
 `rapport/main.tex` et `rapport/images/` constituent le rapport ; `diagrams/` contient les
 sources PlantUML et le générateur des images. Ces dossiers et .gitignore sont exclus de Git
 à la demande du propriétaire. Deux figures pour l'étape 1, aucune capture supplémentaire.
-Aucun commit ou push automatique. Étape suivante : développement de Customer-Service.
+Aucun commit ou push automatique. Étape suivante : développement de Inventory-Service.
 
 ## Références techniques consultées
 - Axon : https://docs.axoniq.io/axon-framework-reference/4.11/events/event-processors/streaming/
@@ -183,7 +184,7 @@ java -jar customer-command-service/target/customer-command-service-0.0.1-SNAPSHO
 ```
 Démarrer d’abord Config Server et Eureka selon la section Étape 3 ci-dessous.
 L’endpoint local est `http://localhost:8081/actuator/health`. Les autres ports figurent
-au tableau des modules. Les applications ne se connectent pas encore à MySQL/Axon/Kafka.
+au tableau des modules. Customer utilise désormais Axon Server et MySQL (voir étape 4). Les autres domaines restent des squelettes.
 Les API de santé écoutent sur 127.0.0.1 ; un futur conteneur applicatif devra recevoir
 `SERVER_ADDRESS=0.0.0.0` et une adresse `SERVICE_IP` accessible à ses pairs.
 
@@ -207,7 +208,7 @@ un autre schéma, la santé Axon et les paramètres du topic Kafka.
 1. `mvn verify` : résumé final montrant tous les modules en SUCCESS et BUILD SUCCESS.
 2. `docker compose ps -a` puis `./scripts/check-infra.sh` : services healthy,
    comptes SQL isolés, Axon UP et topic Kafka présent. Ne pas capturer le contenu de `.env`.
-Les emplacements facultatifs sont prévus dans `rapport/main.tex` ; aucun PDF n'est généré.
+Les figures du rapport référencent les captures numérotées `images/image1.png`, `images/image2.png`, etc.
 
 ### Résultat de validation de l'étape 2
 `mvn -o verify` : **BUILD SUCCESS**, dix tests HTTP réussis, zéro échec.
@@ -280,7 +281,7 @@ Ils couvrent les domaines, les méthodes, le corps, les paramètres et les chemi
 Les tests Config vérifient le contenu réellement servi ; ceux d'Eureka vérifient son registre.
 
 Le contrôle d'intégration lance quatre JAR sur des ports temporaires : Config, Eureka,
-Customer Query et Gateway. Il vérifie l'import distant d'un vrai client et son enregistrement.
+Inventory Command et Gateway. Il vérifie l'import distant d'un vrai client et son enregistrement.
 Un backend HTTP de contrôle est enregistré comme Inventory Query dans ce registre isolé,
 puis appelé via la Gateway et Eureka. Il ne simule aucune fonctionnalité métier.
 Le contrôle vérifie aussi 503 sans backend et 404 pour `/eureka/apps` via la Gateway.
@@ -298,3 +299,75 @@ Le contrôle d'intégration est passé : configuration distante chargée par Cus
 enregistrement Eureka, routage réel Gateway → Eureka → backend de contrôle, 503 sans
 instance disponible et 404 pour un chemin technique non routé. Les processus temporaires
 ont été arrêtés. Rapport LaTeX mis à jour avec deux emplacements de captures, sans PDF.
+
+## Étape 4 — Customer-Service (CQRS et Event Sourcing)
+
+- `POST /api/customers` : crée un client, retourne 201 et son UUID.
+- `PUT /api/customers/{id}` : remplace ses coordonnées, retourne 200 ; 404 si absent.
+- `GET /api/customers/{id}` : consulte la projection ; 404 tant que le client n'est pas projeté.
+- `GET /api/customers?page=0&size=20` : liste paginée, taille entre 1 et 100, tri stable par UUID.
+- Corps POST/PUT : `name`, `address`, `email`, `phone`, tous obligatoires.
+  Limites : 255, 1000, 254 et 40 caractères ; email avec domaine contenant un point.
+- Command : agrégat Axon, événements `CustomerCreated` / `CustomerUpdated`, historique dans Axon Server.
+- Query : projection JPA dans `customer_read`, processeur tracking, token persistant et mises à jour
+  transactionnelles. Le numéro de séquence rend les événements déjà appliqués inoffensifs.
+- Les coordonnées sont un contrat partagé sans dépendance Spring. Aucune jointure interservice.
+- Après 201/200, la lecture peut être momentanément ancienne : attendre la projection avant de consulter.
+  Ni suppression physique, ni unicité globale de l'email, ni sécurité OAuth2 à cette étape.
+
+### Exécution locale
+```bash
+mvn -pl customer-command-service,customer-query-service -am verify
+# Le premier démarrage des services techniques suppose aussi leur construction à l'étape 3.
+docker compose up -d --wait mysql axonserver
+# Dans chaque terminal des modules Customer, charger les secrets locaux :
+set -a
+source .env
+set +a
+# Config Server et Eureka doivent déjà fonctionner.
+java -jar customer-command-service/target/customer-command-service-0.0.1-SNAPSHOT.jar
+# Dans un autre terminal avec les mêmes variables :
+java -jar customer-query-service/target/customer-query-service-0.0.1-SNAPSHOT.jar
+# Gateway reste sur 8080.
+```
+`AXON_SERVER` vaut `localhost:8124` par défaut. `CUSTOMER_DB_URL` peut remplacer l'URL MySQL.
+Le mot de passe `CUSTOMER_READ_PASSWORD` vient de `.env`. Hibernate crée/actualise le schéma
+pour ce projet local ; une migration versionnée sera préférable pour un déploiement durable.
+Axon conserve le nom de nœud `axonserver` et annonce `localhost` pour les JVM exécutées sur l'hôte.
+Sa mémoire Java est limitée à 512 Mo dans ce profil de développement. Le futur déploiement entièrement
+conteneurisé devra annoncer un nom accessible aux conteneurs, via `AXON_PUBLIC_HOST`.
+
+```bash
+curl -i -X POST http://localhost:8080/api/customers \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Charaf Barou","address":"Mohammedia","email":"charaf@example.com","phone":"0600000000"}'
+# Réutiliser l'UUID de la réponse :
+curl http://localhost:8080/api/customers/UUID
+curl 'http://localhost:8080/api/customers?page=0&size=10'
+```
+Les agrégats sont reconstruits automatiquement depuis Axon lors d'une nouvelle commande.
+Le gestionnaire de reset de projection permet une reconstruction par replay lorsque le
+processeur est arrêté puis ses tokens réinitialisés ; aucune API publique de reset n'est exposée.
+
+### Contrôle réel
+```bash
+python3 scripts/check-customer.py
+```
+Ce script utilise MySQL/Axon existants et démarre cinq applications sur des ports temporaires.
+Il contrôle la création/modification via Gateway, la projection, les erreurs 400/404,
+puis redémarre Command et modifie à nouveau le même client pour vérifier l'Event Sourcing.
+Il conserve un client de validation, affiche son UUID et arrête les JVM qu'il a créées.
+Les tests Maven utilisent un event store en mémoire côté Command et H2 côté Query ; ils
+vérifient aussi l'idempotence de la projection et sa reconstruction après reset.
+Le contrôle de plateforme de l'étape 3 utilise désormais Inventory Command comme client
+léger afin de rester indépendant de MySQL/Axon.
+
+### Figures du rapport
+Les fichiers vont dans `rapport/images/`. Après `classes.png`, la numérotation est continue :
+- `image1.png` : résumé Maven de l'initialisation.
+- `image2.png` : état et contrôle de l'infrastructure Docker.
+- `image3.png` : registre Eureka et applications enregistrées.
+- `image4.png` : validation de Config Server et du routage Gateway.
+- `image5.png` : création d'un client (201) et consultation GET du même UUID via Gateway.
+- `image6.png` : modification PUT du client et événements CustomerCreated/CustomerUpdated dans Axon.
+Le rapport contient uniquement les explications du projet et les légendes, sans consignes de capture.
