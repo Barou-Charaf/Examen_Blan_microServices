@@ -7,7 +7,11 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.test.context.ActiveProfiles("test")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+    "spring.cloud.config.enabled=false", "eureka.client.enabled=false",
+    "spring.cloud.discovery.enabled=false"
+})
 class OrderQueryServiceApplicationTests {
     @Autowired private TestRestTemplate client;
 

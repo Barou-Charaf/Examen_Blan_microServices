@@ -1,0 +1,57 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          httpclient:
+            connect-timeout: 3000
+            response-timeout: 10s
+          routes:
+            - id: customers-query
+              uri: lb://customer-query-service
+              predicates:
+                - Path=/api/customers,/api/customers/**
+                - Method=GET,HEAD
+            - id: customers-command
+              uri: lb://customer-command-service
+              predicates:
+                - Path=/api/customers,/api/customers/**
+                - Method=POST,PUT,PATCH,DELETE
+            - id: products-query
+              uri: lb://inventory-query-service
+              predicates:
+                - Path=/api/products,/api/products/**
+                - Method=GET,HEAD
+            - id: products-command
+              uri: lb://inventory-command-service
+              predicates:
+                - Path=/api/products,/api/products/**
+                - Method=POST,PUT,PATCH,DELETE
+            - id: categories-query
+              uri: lb://inventory-query-service
+              predicates:
+                - Path=/api/categories,/api/categories/**
+                - Method=GET,HEAD
+            - id: categories-command
+              uri: lb://inventory-command-service
+              predicates:
+                - Path=/api/categories,/api/categories/**
+                - Method=POST,PUT,PATCH,DELETE
+            - id: orders-query
+              uri: lb://order-query-service
+              predicates:
+                - Path=/api/orders,/api/orders/**
+                - Method=GET,HEAD
+            - id: orders-command
+              uri: lb://order-command-service
+              predicates:
+                - Path=/api/orders,/api/orders/**
+                - Method=POST,PUT,PATCH,DELETE
+            - id: analytics-query
+              uri: lb://analytics-service
+              predicates:
+                - Path=/api/analytics,/api/analytics/**
+                - Method=GET,HEAD

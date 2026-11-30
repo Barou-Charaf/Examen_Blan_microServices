@@ -12,3 +12,21 @@ management:
   endpoint:
     health:
       show-details: never
+
+# Adresse de démarrage indépendante du dépôt distant.
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+    ip-address: ${SERVICE_IP:127.0.0.1}
+    instance-id: ${spring.application.name}:${server.port}
+
+---
+# Les tests isolés ne nécessitent pas de Config Server en cours d'exécution.
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"

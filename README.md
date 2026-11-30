@@ -1,7 +1,7 @@
 # Gestion de commandes — examen systèmes distribués
 
 ## État
-Étapes 1 et 2 : conception et socle technique. Dix applications Spring Boot autonomes
+Étapes 1 à 3 : conception, socle technique et services Spring Cloud. Dix applications Spring Boot autonomes
 et une bibliothèque de contrats forment le projet Maven multi-modules.
 Les fonctionnalités métier seront ajoutées progressivement.
 
@@ -32,7 +32,8 @@ Le parent Maven et une bibliothèque `common-contracts` (commandes, événements
 identifiants) ne sont pas des microservices et ne démarrent pas Spring Boot.
 Le frontend, MySQL, Axon Server, Kafka et Keycloak ne sont pas des modules Spring Boot.
 Les modules sont initialisés avec un point d’entrée Spring Boot, Actuator et un test HTTP.
-Les intégrations métier, Axon, Kafka Streams et Spring Cloud restent à développer.
+Config Server, Eureka et Gateway sont configurés. Les intégrations métier, Axon,
+Kafka Streams et la sécurité Keycloak restent à développer.
 
 ## Règles métier (décisions du projet lorsque le sujet ne précise pas)
 1. Identifiants UUID. Noms non vides ; email syntaxiquement valide ; téléphone texte.
@@ -138,7 +139,7 @@ le réseau local isolé n'est pas présenté comme une sécurité de production.
 `rapport/main.tex` et `rapport/images/` constituent le rapport ; `diagrams/` contient les
 sources PlantUML et le générateur des images. Ces dossiers et .gitignore sont exclus de Git
 à la demande du propriétaire. Deux figures pour l'étape 1, aucune capture supplémentaire.
-Aucun commit ou push automatique. Étape suivante : Config Service, Eureka et Gateway.
+Aucun commit ou push automatique. Étape suivante : développement de Customer-Service.
 
 ## Références techniques consultées
 - Axon : https://docs.axoniq.io/axon-framework-reference/4.11/events/event-processors/streaming/
@@ -176,15 +177,15 @@ Si la résolution Maven est déjà en cache, `mvn -o verify` fonctionne hors con
 Les tests ouvrent un port HTTP aléatoire pour chaque application et vérifient `/actuator/health`.
 `common-contracts` produit un JAR bibliothèque ; les dix autres modules produisent des JAR exécutables.
 
-### Démarrer un squelette
+### Démarrer un module applicatif
 ```bash
 java -jar customer-command-service/target/customer-command-service-0.0.1-SNAPSHOT.jar
 ```
-L'endpoint local est `http://localhost:8081/actuator/health`. Les autres ports figurent
-au tableau des modules. Ces applications ne se connectent pas encore à MySQL/Axon/Kafka.
-La Gateway est pour l'instant un serveur WebFlux sans routes ; Config et Discovery sont
-également des squelettes. Les API de santé écoutent sur 127.0.0.1 ; un futur conteneur
-applicatif devra recevoir `SERVER_ADDRESS=0.0.0.0`.
+Démarrer d’abord Config Server et Eureka selon la section Étape 3 ci-dessous.
+L’endpoint local est `http://localhost:8081/actuator/health`. Les autres ports figurent
+au tableau des modules. Les applications ne se connectent pas encore à MySQL/Axon/Kafka.
+Les API de santé écoutent sur 127.0.0.1 ; un futur conteneur applicatif devra recevoir
+`SERVER_ADDRESS=0.0.0.0` et une adresse `SERVICE_IP` accessible à ses pairs.
 
 ### Infrastructure locale
 - MySQL : `localhost:3306`, sept schémas avec comptes séparés et droits limités au schéma.
@@ -215,3 +216,85 @@ MySQL, Axon Server et Kafka : **healthy**. Le contrôle d'infrastructure est pas
 Le générateur de secrets a été vérifié dans un répertoire temporaire : permissions 0600
 et conservation d'un fichier existant. La régression Bash de l'initialisation MySQL est corrigée.
 Le rapport LaTeX a été mis à jour et contrôlé statiquement, sans compilation PDF.
+
+## Étape 3 — Config Server, Eureka et Gateway
+
+### Fonctionnement
+- **Config Server (8888)** : profil `native`, fichiers YAML dans `config-repo/`.
+  `application.yml` fournit les réglages communs et chaque fichier de service ses réglages propres.
+  Les routes de la Gateway sont définies dans `gateway-service.yml`.
+- **Eureka (8761)** : registre autonome, sans enregistrement de lui-même ni dépendance à Config Server.
+- **Gateway (8080)** : Spring Cloud Gateway WebFlux et LoadBalancer ; les URI `lb://...`
+  utilisent les instances découvertes dans Eureka. Le routage automatique par nom est désactivé.
+- **Huit clients** : les six modules métier, Analytics et Gateway importent leur configuration
+  et s'enregistrent dans Eureka. Config Server et Eureka gardent une configuration de démarrage locale.
+- L'import Config est **obligatoire** hors profil `test` : une panne de Config Server empêche
+  le démarrage d'un client, plutôt que de démarrer avec des routes manquantes.
+- Les modifications de configuration sont prises en compte au redémarrage du client.
+  Aucun endpoint de refresh ni exposition d'Actuator `env` n'est activé.
+
+| Chemin conservé vers le service | GET / HEAD | POST / PUT / PATCH / DELETE |
+|---|---|---|
+| `/api/customers` et sous-chemins | customer-query-service | customer-command-service |
+| `/api/products` et sous-chemins | inventory-query-service | inventory-command-service |
+| `/api/categories` et sous-chemins | inventory-query-service | inventory-command-service |
+| `/api/orders` et sous-chemins | order-query-service | order-command-service |
+| `/api/analytics` et sous-chemins | analytics-service | aucune route |
+
+Une route autorise le transport d'une méthode ; les futurs contrôleurs et règles métier
+valideront l'opération. Le chemin, les paramètres et le corps sont transmis sans réécriture.
+Un backend absent produit 503 ; un chemin sans route produit 404. Les contrôleurs métier
+n'existent pas encore : un backend présent peut lui-même retourner 404.
+OAuth2/Keycloak reste l'étape 8 ; les services sont pour l'instant réservés à la machine locale.
+
+### Démarrage local (depuis la racine du dépôt)
+Construire avec `mvn verify`, puis ouvrir un terminal par application :
+```bash
+java -jar config-service/target/config-service-0.0.1-SNAPSHOT.jar
+java -jar discovery-service/target/discovery-service-0.0.1-SNAPSHOT.jar
+# Après disponibilité de Config et Eureka :
+java -jar customer-query-service/target/customer-query-service-0.0.1-SNAPSHOT.jar
+java -jar gateway-service/target/gateway-service-0.0.1-SNAPSHOT.jar
+```
+Ces commandes sont indépendantes et restent au premier plan. Arrêt avec Ctrl+C.
+L'interface Eureka est disponible sur `http://localhost:8761` ; l'enregistrement et
+la découverte peuvent prendre quelques secondes.
+```bash
+curl --fail http://localhost:8888/customer-query-service/default
+curl --fail http://localhost:8080/actuator/health
+```
+Pour démarrer depuis un autre répertoire, définir `CONFIG_REPO_LOCATION=file:/chemin/absolu/config-repo/`.
+Variables des clients : `CONFIG_SERVER_URL` (défaut `http://localhost:8888`),
+`EUREKA_URL` (défaut `http://localhost:8761/eureka/`), `SERVICE_IP` (défaut `127.0.0.1`),
+`SERVER_PORT` et `SERVER_ADDRESS`. Ne jamais placer de secrets dans `config-repo/`.
+Le déploiement Docker complet des applications reste prévu à l'étape 10.
+
+### Validation reproductible
+```bash
+mvn verify
+python3 scripts/check-platform.py
+```
+Les tests des clients utilisent le profil `test` sans accès distant. Les tests Gateway
+chargent le vrai fichier des routes avec des backends HTTP de test et une découverte locale.
+Ils couvrent les domaines, les méthodes, le corps, les paramètres et les chemins interdits.
+Les tests Config vérifient le contenu réellement servi ; ceux d'Eureka vérifient son registre.
+
+Le contrôle d'intégration lance quatre JAR sur des ports temporaires : Config, Eureka,
+Customer Query et Gateway. Il vérifie l'import distant d'un vrai client et son enregistrement.
+Un backend HTTP de contrôle est enregistré comme Inventory Query dans ce registre isolé,
+puis appelé via la Gateway et Eureka. Il ne simule aucune fonctionnalité métier.
+Le contrôle vérifie aussi 503 sans backend et 404 pour `/eureka/apps` via la Gateway.
+Tous les processus créés sont arrêtés à la fin ; les journaux restent dans `target/step3-*`.
+Docker n'est pas nécessaire pour ce contrôle.
+
+Références : [Config Client](https://docs.spring.io/spring-cloud-config/reference/client.html),
+[backend natif](https://docs.spring.io/spring-cloud-config/reference/server/environment-repository/file-system-backend.html),
+[Eureka](https://docs.spring.io/spring-cloud-netflix/reference/spring-cloud-netflix.html),
+[Gateway WebFlux](https://docs.spring.io/spring-cloud-gateway/reference/4.3/index.html).
+
+### Résultat de l'étape 3
+`mvn verify` : **BUILD SUCCESS**, 27 tests réussis, zéro échec.
+Le contrôle d'intégration est passé : configuration distante chargée par Customer Query,
+enregistrement Eureka, routage réel Gateway → Eureka → backend de contrôle, 503 sans
+instance disponible et 404 pour un chemin technique non routé. Les processus temporaires
+ont été arrêtés. Rapport LaTeX mis à jour avec deux emplacements de captures, sans PDF.

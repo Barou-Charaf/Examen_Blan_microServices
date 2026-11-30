@@ -1,0 +1,16 @@
+# Paramètres partagés non sensibles ; les secrets restent dans l'environnement.
+platform:
+  configuration-source: local-config-repo
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+eureka:
+  client:
+    registry-fetch-interval-seconds: 5
+  instance:
+    lease-renewal-interval-in-seconds: 10

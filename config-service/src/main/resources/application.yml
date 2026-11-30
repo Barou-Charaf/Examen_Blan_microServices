@@ -1,4 +1,13 @@
 spring:
+  profiles:
+    active: native
+  cloud:
+    config:
+      server:
+        accept-empty: false
+        native:
+          search-locations: ${CONFIG_REPO_LOCATION:file:./config-repo/}
+          add-label-locations: false
   application:
     name: config-service
 server:

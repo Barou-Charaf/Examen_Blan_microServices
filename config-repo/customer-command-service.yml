@@ -1,0 +1,3 @@
+platform:
+  domain: customer
+  responsibility: command
